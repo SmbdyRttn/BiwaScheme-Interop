@@ -1,0 +1,16 @@
+{
+  "name": "biwascheme-interop",
+  "version": "0.8.3-interop.1",
+  "private": true,
+  "description": "BiwaScheme 0.8.3 browser distribution with Scheme-style JavaScript interop",
+  "scripts": {
+    "build": "node scripts/build.cjs",
+    "test": "node --test tests/browser.test.cjs",
+    "test:browser": "node scripts/test-browser.cjs"
+  },
+  "devDependencies": {
+    "biwascheme": "0.8.3",
+    "jsdom": "26.1.0",
+    "playwright": "1.62.1"
+  }
+}
