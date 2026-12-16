@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BiwaScheme interop example</title>
+  <script src="../dist/biwascheme.js"></script>
+</head>
+<body>
+  <div id="chat"></div>
+
+  <script type="text/biwascheme">
+    (define document (js-eval "document"))
+
+    (define (add-message username content)
+      (let ((chat (js-invoke document get-element-by-id "chat"))
+            (message (js-invoke document create-element "div")))
+        (js-set! message class-name "message")
+        (js-set! message text-content (string-append username ": " content))
+        (js-invoke chat append-child message)))
+
+    (add-message "Scheme" "Hello, world!")
+  </script>
+</body>
+</html>
