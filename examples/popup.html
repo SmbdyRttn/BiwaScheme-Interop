@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<!-- popup.html
+  --
+  -- Copyright (c) SmbdyRttn 2026, All Rights Reserved
+  --    See BSD 1-Clause
+  -- 
+  -- This is a simple streaming popup widget which causes the referenced image 
+  -- to fade in with an upscale, fluxuate scale while visible simulating a bounce
+  -- and quickly fade back out. 
+  --
+  -->
+<html lang="en">
+  <head>
+    <!-- blink, image, and container object css definitions -->
+    <style>
+      .container {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 2000;
+        width: 2000;
+        margin: 200px 150px;
+      }
+
+      .image {
+      	width: 60%;
+      	height: 60%;
+      }
+
+      .blink {
+        opacity: 0;
+        display: inline-block;
+      }
+
+      @keyframes blink {
+        0%, 20% { 
+          opacity: 0;
+          transform: scale(1);
+        }
+        40% {
+          opacity: 1;
+          transform: scale(2);
+        }
+        65% {
+          opacity: 1;
+          transform: scale(1.5);
+        }
+        100% {
+          opacity: 0;
+          transform: scale(2);
+        }   
+      } 
+    </style>
+    <title>BiwaScheme interop example 2 - Poppup Stream Widget</title>
+    <!-- import interpreter from repository -->
+    <script src="https://cdn.jsdelivr.net/gh/SmbdyRttn/Biwascheme-Interop@v0.8.3-interop.2/dist/biwascheme.js">
+    </script>
+  </head>
+  <body>
+    <span class="blink">
+      <div class="container">
+				<img src="image.png" alt="404 - No Image Found" class="image">
+      </div>
+    </span>
+    <!-- Execute the blinking animation repeatedly every 15s for a duration of 15s -->
+    <script type="text/biwascheme">
+      (define document (js-eval "document"))
+      (define window (js-eval "window"))
+          
+      (define (seconds n)
+        (* n 1000))
+          
+      (define blink-duration (seconds 6))                         ; Adjust how long the image blinks for
+      (define cycle-duration (seconds 15))                        ; Adjust the time between blinks
+      (define blink (js-invoke document query-selector ".blink")) ; blink animation object defined in css block
+          
+      (if (js-null? blink)
+          (console-error ".blink element not found!")
+          (let ()
+            (define (blink-thunk)
+              (js-set! (js-ref blink style)
+                       animation
+                       (format "blink ~as ease-in-out forwards"
+                               (/ blink-duration 1000)))
+          
+              (js-invoke window set-timeout
+                         (js-closure
+                          (lambda ()
+                            (js-set! (js-ref blink style) animation "")))
+                         (+ blink-duration 50)))
+            
+            (blink-thunk)
+            
+            (js-invoke window set-interval
+                       (js-closure blink-thunk)
+                       cycle-duration)))
+    </script>
+  </body>
+</html>
