@@ -138,6 +138,60 @@ test("legacy string and expression forms and Scheme baseline match upstream", as
   });
 });
 
+test("percent-suffixed constructor names resolve to PascalCase JavaScript types", async () => {
+  await inPage("/custom", async page => {
+    await value(page, '(js-invoke (js-new date% 0) get-time)', '0');
+    await value(page, '(js-ref (js-new event% "message") type)', '"message"');
+    await value(page, '(js-ref (js-new url-search-params% "name=TestUser") size)', '1');
+    await value(page, '(js-ref (js-new URL% "https://example.com/path") hostname)', '"example.com"');
+    await value(page, '(js-ref (js-ref (js-invoke (js-new dom-parser%) parse-from-string "hello" "text/html") body) text-content)', '"hello"');
+  });
+});
+
+test("real EventSource constructor opens and closes correctly where available", { skip: !useBrowser }, async () => {
+  await inPage("/custom", async page => {
+    assert.equal(await page.evaluate(() => typeof EventSource), "function");
+    await value(page, '(let ((source (js-new event-source% "/events"))) (js-invoke source close) (js-ref source ready-state))', '2');
+  });
+});
+
+test("constructor names keep explicit capitalization and resolve HTML acronyms", async () => {
+  await inPage("/custom", async page => {
+    // Use custom constructors to test name resolution without needing to instantiate
+    // platform types whose constructors may be illegal or require special arguments.
+    await page.evaluate(() => {
+      window.HTMLExample = class { constructor(value) { this.value = value; } };
+      window.XMLHttpExample = class { constructor(value) { this.value = value; } };
+      window.MyWidget = class { constructor(value) { this.value = value; } };
+      window.EventSource = class { constructor(url) { this.url = url; } };
+      return true;
+    });
+    await value(page, '(js-ref (js-new html-example% 10) value)', '10');
+    await value(page, '(js-ref (js-new XMLHttpExample% 20) value)', '20');
+    await value(page, '(js-ref (js-new my-widget% 30) value)', '30');
+    await value(page, '(js-ref (js-new event-source% "/events") url)', '"/events"');
+  });
+});
+
+test("js-new retains string, computed and variable constructor forms", async () => {
+  await inPage("/custom", async page => {
+    await value(page, '(js-invoke (js-new "Date" 0) get-time)', '0');
+    await value(page, '(js-invoke (js-new (js-eval "Date") 0) get-time)', '0');
+    await value(page, '(let ((ctor (js-eval "Date"))) (js-invoke (js-new ctor 0) get-time))', '0');
+    await value(page, '(let ((ctor% (js-eval "Date"))) (js-invoke (native-js-new ctor% 0) get-time))', '0');
+    await value(page, '(procedure? native-js-new)', '#t');
+    await value(page, '(js-ref (js-new "Event" "message" \'bubbles #t) bubbles)', '#t');
+  });
+});
+
+test("js-new constructor arguments are evaluated once and invalid literals fail clearly", async () => {
+  await inPage("/custom", async page => {
+    await value(page, '(let ((n 0)) (js-new date% (begin (set! n (+ n 1)) 0)) n)', '1');
+    assert.match((await run(page, '(js-new)')).error, /incorrect number of arguments/);
+    assert.match((await run(page, '(js-new bad--name%)')).error, /invalid constructor identifier/);
+  });
+});
+
 test("all three extended operations work on DOM objects", async () => {
   await inPage("/custom", async page => {
     await value(page, `
@@ -217,7 +271,7 @@ test("extension is available across new Interpreter instances", async () => {
   await inPage("/custom", async page => {
     await value(page, '(js-ref (js-obj "className" "one") class-name)', '"one"');
     await value(page, '(js-ref (js-obj "className" "two") class-name)', '"two"');
-    assert.equal(await page.evaluate(() => BiwaScheme.InteropVersion), "0.8.3-interop.1");
+    assert.equal(await page.evaluate(() => BiwaScheme.InteropVersion), "0.8.3-interop.2");
   });
 });
 
