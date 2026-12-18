@@ -192,7 +192,7 @@ Then use a versioned CDN URL in any project, substituting your username and
 actual repository name:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/YOUR_USERNAME/biwascheme-interop@v0.8.3-interop.3/dist/biwascheme.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/SmbdyRttn/biwascheme-interop@v0.8.3-interop.3/dist/biwascheme.js"></script>
 ```
 
 The CDN example assumes a public GitHub repository. Using a release tag keeps
