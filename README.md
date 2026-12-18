@@ -77,9 +77,75 @@ The original string and computed-constructor forms remain valid:
 For a first-class procedure or a variable whose name ends in `%`, use
 `native-js-new`, which retains upstream semantics.
 
+### Native JavaScript classes
+
+`js-class` declares a Scheme-defined ECMAScript class. The percent-suffixed
+Scheme identifier is bound to the actual JavaScript constructor, and the
+PascalCase name becomes a browser global (e.g. `car%` becomes `Car`).
+
+```scheme
+(js-class car%
+  (js-define (constructor name year)
+    (js-set! this name name)
+    (js-set! this year year))
+
+  (js-define (get-age current-year)
+    (- current-year (js-ref this year))))
+
+(define my-car (js-new car% "Ford" 2020))
+(console-log (js-invoke my-car get-age 2026)) ; 6
+```
+
+From JavaScript on the same page:
+
+```javascript
+const car = new Car("Ford", 2020);
+console.log(car.getAge(2026)); // 6
+console.log(car instanceof Car); // true
+```
+
+Methods are native, non-enumerable prototype methods. Kebab-case method names
+become camelCase. Each method receives its actual JavaScript receiver as
+`this`, can capture Scheme lexical state, and returns its final expression.
+A constructor's Scheme return value is ignored. If no constructor is supplied,
+the class uses an empty default constructor.
+
+`js-define` is a member declaration inside `js-class`, not a separate
+top-level macro. Parameter lists are fixed-arity, and `this` is reserved as
+the implicit receiver. Duplicate methods (including camelCase collisions),
+duplicate parameters, malformed members and global constructor name collisions
+are rejected. A class name cannot be redeclared on the same page. Registered
+classes are resolved directly by `js-new name%`, even if a same-named private
+binding exists inside BiwaScheme. Other constructor forms retain upstream
+semantics.
+
+This initial class implementation is synchronous only. Scheme procedures that
+suspend the interpreter (e.g. `sleep` or AJAX-based loading) are not supported
+in constructor or method bodies. Suspension is rejected; pending external
+operations may already have started, so it is not a cancellation mechanism.
+Inheritance, static methods, accessors, rest parameters and explicit early
+returns are not provided in this release.
+
+### Sequential method invocation
+
+`js-invoke*` follows Racket's `send*` model. It evaluates the receiver once,
+invokes the methods sequentially on that same object, returns the last
+result, and stops immediately on an exception.
+
+```scheme
+(js-invoke* element
+  (set-attribute "id" "message")
+  (set-attribute "class" "chat-message")
+  (get-attribute "id"))
+```
+
+Each clause follows the ordinary `js-invoke` syntax, including string and
+computed method names. At least one nonempty, proper method-call list is
+required; dotted argument lists are not supported.
+
 ### Dynamic property names and first-class procedures
 
-The extended calls are macros. An **unquoted identifier in the property
+The extended property, method and constructor calls are macros. An **unquoted identifier in the property
 position is literal**, even if a variable of that name exists. Strings and
 non-identifier expressions pass through to the original procedure.
 
@@ -107,7 +173,7 @@ and `..`, are not modified.
 2. Extract this package and open the resulting directory.
 3. Add and push its files, including the committed `dist/biwascheme.js`.
    The `node_modules` directory is not needed in the repository.
-4. Tag the release `v0.8.3-interop.2` and push the tag.
+4. Tag the release `v0.8.3-interop.3` and push the tag.
 
 For a new repository:
 
@@ -118,15 +184,15 @@ git commit -m "Add BiwaScheme 0.8.3 interop distribution"
 git branch -M main
 git remote add origin https://github.com/YOUR_USERNAME/biwascheme-interop.git
 git push -u origin main
-git tag v0.8.3-interop.2
-git push origin v0.8.3-interop.2
+git tag v0.8.3-interop.3
+git push origin v0.8.3-interop.3
 ```
 
 Then use a versioned CDN URL in any project, substituting your username and
 actual repository name:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/YOUR_USERNAME/biwascheme-interop@v0.8.3-interop.2/dist/biwascheme.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/YOUR_USERNAME/biwascheme-interop@v0.8.3-interop.3/dist/biwascheme.js"></script>
 ```
 
 The CDN example assumes a public GitHub repository. Using a release tag keeps
@@ -159,7 +225,9 @@ Default tests load the original and modified full browser bundles in jsdom,
 including both automatic script modes, DOM interop, native aliases, dynamic
 properties and constructors, invalid macros, single argument evaluation, and
 the original reproduced failure. Chromium also tests the real EventSource
-constructor and closes it immediately.
+constructor and closes it immediately. Class and multi-invocation tests cover
+native JavaScript interoperability, receiver identity, lexical closures,
+validation, exception propagation, suspension rejection and sequential calls.
 
 The same suite can be run using Playwright Chromium:
 
@@ -178,11 +246,12 @@ python -m http.server 8000
 ```
 
 Open http://127.0.0.1:8000/examples/ in your browser. It should display
-`Scheme: Hello, world!`.
+`Scheme: Hello, world!`. Open http://127.0.0.1:8000/examples/classes.html
+to try the native JavaScript class example (`Ford: 6 years old`).
 
 ## Version and attribution
 
-Distribution version: **0.8.3-interop.2**. The original `BiwaScheme.VERSION`
+Distribution version: **0.8.3-interop.3**. The original `BiwaScheme.VERSION`
 continues to identify the upstream version; `BiwaScheme.InteropVersion` gives
 the distribution version.
 

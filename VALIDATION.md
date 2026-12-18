@@ -36,6 +36,26 @@ identifier in constructor position is rewritten. The unchanged upstream
 procedure is called through `native-js-new`; existing string and computed
 constructor forms preserve their semantics.
 
+## Native JavaScript classes and sequential invocation (0.8.3-interop.3)
+
+The prior bundle was exercised against the new class and multiple-invocation
+cases first; the undefined forms produced unbound-symbol failures. The fix adds
+two syntax transformers and a class runtime bridge to the interop module, not
+the original interpreter or compiler.
+
+A separate regression reproduced a constructor-name conflict: a declared
+`port%` was published as JavaScript `Port`, but the original string-based
+constructor lookup found BiwaScheme's private `Port` binding instead. A
+registry now resolves declared classes directly while preserving the existing
+fallback for all other constructor names; the targeted test passes.
+
+Each method call executes a Scheme closure with the original receiver and a
+fresh interpreter stack. Prototype methods are non-enumerable, carry their
+JavaScript names, and are not constructors themselves. Constructors ignore
+their return values. Unsupported suspension is rejected, and the regression
+suite checks that a delayed `sleep` continuation does not mutate its object
+after rejection. This does not cancel external asynchronous operations.
+
 ## Results
 
 Validated with Node.js 24.24.0, jsdom 26.1.0, Playwright 1.62.1, and Chromium
@@ -59,8 +79,18 @@ Validated with Node.js 24.24.0, jsdom 26.1.0, Playwright 1.62.1, and Chromium
 | Original constructor forms, native alias and argument packing | PASS | PASS |
 | Single argument evaluation and invalid literal errors | PASS | PASS |
 | Actual EventSource construction and close | SKIP (browser-only) | PASS |
+| Native classes, independent instance state, JavaScript construction and prototype identity | PASS | PASS |
+| Actual receiver, nested calls and Scheme lexical captures | PASS | PASS |
+| Malformed and duplicate declarations; native global protection | PASS | PASS |
+| Constructor arity, ignored return value and exception propagation | PASS | PASS |
+| js-invoke* receiver-once, ordered calls, last result, failure short-circuit | PASS | PASS |
+| Default constructors, cross-interpreter access and duplicate class protection | PASS | PASS |
+| Synchronous suspension rejection | PASS | PASS |
+| Dynamic method names and non-evaluation after failure | PASS | PASS |
+| Registered names take precedence over private interpreter identifiers | PASS | PASS |
+| Automatic class/web-page example | PASS | PASS |
 
-**15/15 applicable tests passed in jsdom (one browser-only skip); 16/16 passed in Chromium.**
+**25/25 applicable tests passed in jsdom (one browser-only skip); 26/26 passed in Chromium.**
 
 The tests execute the complete distributed browser bundle. They are targeted
 regression tests, not the full upstream BiwaScheme test suite. Windows,
@@ -71,7 +101,8 @@ have not been performed; they require your repository and release tag.
 
 ## Known compatibility distinction
 
-The four extended names are syntax, not first-class procedures.
+The four extended original names are syntax, not first-class procedures.
+The newly added `js-class` and `js-invoke*` forms are also syntax.
 Use their `native-js-*` aliases for first-class or computed-name calls.
 A bare identifier in the property position denotes a literal property, unlike
 upstream variable-evaluation semantics. String literals, non-identifier
