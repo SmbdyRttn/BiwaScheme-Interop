@@ -20,6 +20,7 @@ before(async () => {
       "/upstream/biwascheme.js": upstreamPath,
       "/custom/biwascheme.js": customPath,
       "/examples/": path.join(root, "examples", "index.html"),
+      "/examples/classes.html": path.join(root, "examples", "classes.html"),
       "/dist/biwascheme.js": customPath
     };
 
@@ -271,7 +272,7 @@ test("extension is available across new Interpreter instances", async () => {
   await inPage("/custom", async page => {
     await value(page, '(js-ref (js-obj "className" "one") class-name)', '"one"');
     await value(page, '(js-ref (js-obj "className" "two") class-name)', '"two"');
-    assert.equal(await page.evaluate(() => BiwaScheme.InteropVersion), "0.8.3-interop.2");
+    assert.equal(await page.evaluate(() => BiwaScheme.InteropVersion), "0.8.3-interop.3");
   });
 });
 
@@ -279,5 +280,168 @@ test("included chat widget example renders automatically", async () => {
   await inPage("/examples/", async page => {
     assert.equal(await page.evaluate(() => document.querySelector("#chat .message").textContent),
                  "Scheme: Hello, world!");
+  });
+});
+
+test("Scheme-defined native JavaScript classes support constructors, methods, and per-instance state", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (js-class car%
+        (js-define (constructor name year)
+          (js-set! this name name)
+          (js-set! this year year))
+        (js-define (get-age current-year)
+          (- current-year (js-ref this year)))
+        (js-define (rename name)
+          (js-set! this name name)))
+      (define my-car (js-new car% "Ford" 2020))
+      (define other-car (js-new car% "Toyota" 2022))
+      (js-invoke my-car rename "Lincoln")
+      (list (js-invoke my-car get-age 2026)
+            (js-ref my-car name)
+            (js-ref other-car name)
+            (js-invoke other-car get-age 2026))
+    `, '(6 "Lincoln" "Toyota" 4)');
+    assert.deepEqual(await page.evaluate(() => {
+      const car = new Car("Honda", 2021);
+      return [car instanceof Car, car.getAge(2026), car.name,
+        Object.getPrototypeOf(car) === Car.prototype, Car.name,
+        Object.keys(Car.prototype).length, car.getAge.name,
+        Object.hasOwn(car.getAge, "prototype")];
+    }), [true, 5, "Honda", true, "Car", 0, "getAge", false]);
+    await value(page, '(js-new car% "Ford" 2020) (js-ref (native-js-new car% "Ford" 2020) name)', '"Ford"');
+  });
+});
+
+test("class methods use the actual JavaScript receiver, close over Scheme state, and support nested invocations", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (define extra 2)
+      (js-class counter%
+        (js-define (constructor n) (js-set! this n n))
+        (js-define (get-value) (js-ref this n))
+        (js-define (increment n) (js-set! this n (+ (js-ref this n) n)))
+        (js-define (total) (+ extra (js-invoke this get-value))))
+      (define count (js-new counter% 3))
+      (js-invoke count increment 4)
+      (js-invoke count total)
+    `, '9');
+    assert.equal(await page.evaluate(() => Counter.prototype.getValue.call({n: 42})), 42);
+  });
+});
+
+test("class declarations validate malformed definitions and preserve native global constructors", async () => {
+  await inPage("/custom", async page => {
+    for (const [code, pattern] of [
+      ['(js-class car (js-define (constructor) #f))', /percent-suffixed/],
+      ['(js-class bad% (foo))', /js-define/],
+      ['(js-class bad% (js-define (constructor) #f) (js-define (constructor) #f))', /duplicate/],
+      ['(js-class bad% (js-define (foo-bar) #f) (js-define (fooBar) #f))', /duplicate/],
+      ['(js-class bad% (js-define (method this) #f))', /parameter/],
+      ['(js-class bad% (js-define (method n n) #f))', /parameter/],
+      ['(js-class bad% (js-define (method)))', /body/],
+      ['(js-class date% (js-define (constructor) #f))', /already exists/]
+    ]) assert.match((await run(page, code)).error, pattern, code);
+    await value(page, '(js-invoke (js-new date% 0) get-time)', '0');
+  });
+});
+
+test("class constructors reject invalid arity and ignore their return value; methods propagate exceptions", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (js-class example%
+        (js-define (constructor n) (js-set! this n n) (js-obj "n" 999))
+        (js-define (fail) (raise "method failure"))
+        (js-define (get) (js-ref this n)))
+      (define e (js-new example% 12))
+      (js-invoke e get)
+    `, '12');
+    assert.match((await run(page, '(js-new example%)')).error, /wanted|argument/);
+    assert.match((await run(page, '(js-invoke e fail)')).error, /method failure/);
+    assert.equal(await page.evaluate(() => {try {new Example(5).fail();} catch (error) {return error.message.includes("method failure");} return false;}), true);
+  });
+});
+
+test("js-invoke* evaluates the receiver once, invokes the same receiver in order and returns the last result", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (define object (js-eval "({n: 0, add(x) {this.n += x; return null;}, get() {return this.n;}})"))
+      (define evaluations 0)
+      (define result
+        (js-invoke* (begin (set! evaluations (+ evaluations 1)) object)
+          (add 2)
+          (add 3)
+          (get)))
+      (list evaluations result)
+    `, '(1 5)');
+    assert.match((await run(page, '(js-invoke* object)')).error, /at least one/);
+    assert.match((await run(page, '(js-invoke* object ())')).error, /method call/);
+    assert.match((await run(page, '(js-invoke* object (missing) (add 100))')).error, /not defined/);
+    await value(page, '(js-invoke object get)', '5');
+  });
+});
+
+test("default constructors, lexical captures, and cross-interpreter class access work", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (let ((offset 8))
+        (js-class captured%
+          (js-define (get-offset) offset)))
+      (js-invoke (js-new captured%) get-offset)
+    `, '8');
+    await value(page, '(js-invoke (js-new captured%) get-offset)', '8');
+    assert.equal(await page.evaluate(() => new Captured().getOffset()), 8);
+    assert.match((await run(page, '(js-class captured%)')).error, /already exists/);
+    assert.equal(await page.evaluate(() => new Captured().getOffset()), 8);
+  });
+});
+
+test("synchronous class bodies reject suspension and do not resume the rejected continuation", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (js-class slow%
+        (js-define (constructor) (js-set! this n 0))
+        (js-define (wait) (sleep 0.01) (js-set! this n 99)))
+      (define slow-object (js-new slow%))
+      (js-ref slow-object n)
+    `, '0');
+    assert.match((await run(page, '(js-invoke slow-object wait)')).error, /asynchronous suspension/);
+    await page.evaluate(async () => { await new Promise(resolve => setTimeout(resolve, 40)); return true; });
+    await value(page, '(js-ref slow-object n)', '0');
+  });
+});
+
+test("js-invoke* handles dynamic method names and does not evaluate later arguments after an error", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (define o (js-eval "({n: 0, set(x) {this.n = x;}, get() {return this.n;}})"))
+      (define method "set")
+      (js-invoke* o ((begin method) 7) ("get"))
+    `, '7');
+    await value(page, '(define n 0) n', '0');
+    assert.match((await run(page, '(js-invoke* o (missing) (set (begin (set! n 1) 4)))')).error, /not defined/);
+    await value(page, '(list n (js-invoke o get))', '(0 7)');
+  });
+});
+
+test("registered class names take precedence over private interpreter identifiers", async () => {
+  await inPage("/custom", async page => {
+    await value(page, `
+      (js-class port%
+        (js-define (constructor n) (js-set! this n n))
+        (js-define (get-value) (js-ref this n)))
+      (define p (js-new port% 5))
+      (js-invoke p get-value)
+    `, '5');
+    assert.equal(await page.evaluate(() => new Port(9).getValue()), 9);
+  });
+});
+
+test("included class example executes automatically from text/biwascheme", async () => {
+  await inPage("/examples/classes.html", async page => {
+    assert.deepEqual(await page.evaluate(() => {
+      const result = document.querySelector("#result");
+      return [result.textContent, result.dataset.name, result.dataset.age, new Car("Toyota", 2021).getAge(2026)];
+    }), ["Ford: 6 years old", "Ford", "6", 5]);
   });
 });
