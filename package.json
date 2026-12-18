@@ -1,6 +1,6 @@
 {
   "name": "biwascheme-interop",
-  "version": "0.8.3-interop.1",
+  "version": "0.8.3-interop.2",
   "private": true,
   "description": "BiwaScheme 0.8.3 browser distribution with Scheme-style JavaScript interop",
   "scripts": {

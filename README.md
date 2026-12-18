@@ -35,6 +35,7 @@ and therefore with Scheme programs fetched separately from JavaScript as before.
 | `(js-ref element text-content)` | `(js-ref element "textContent")` |
 | `(js-invoke document get-element-by-id "chat")` | `(js-invoke document "getElementById" "chat")` |
 | `(js-invoke element append-child child)` | `(js-invoke element "appendChild" child)` |
+| `(js-new event-source% "/events")` | `(js-new "EventSource" "/events")` |
 
 Bare property and method identifiers are converted from kebab-case to
 camelCase (a hyphen followed by a lowercase ASCII letter becomes the
@@ -45,6 +46,36 @@ property names are passed through exactly:
 (js-set! element "className" "message")
 (js-ref obj "data-key")    ; exact hyphenated property
 ```
+
+### JavaScript constructors
+
+A bare identifier ending in `%` in the first argument of `js-new` denotes
+a literal JavaScript constructor name. The suffix is removed and
+kebab-case becomes PascalCase.
+
+```scheme
+(define source (js-new event-source% "/events"))
+(define date (js-new date%))
+(define url (js-new URL% "https://example.com/"))
+```
+
+Names with explicit capitalization are preserved (e.g. `XMLHttpRequest%`).
+The lowercase initial segments `html`, `xml`, `svg`, `dom`, `url`, and `css`
+are capitalized as initialisms, so `html-element%` resolves to
+`HTMLElement` and `xml-http-request%` to `XMLHttpRequest`.
+The constructor must actually exist and be constructible in the runtime.
+
+The original string and computed-constructor forms remain valid:
+
+```scheme
+(js-new "Date" 0)
+(js-new (js-eval "Date") 0)
+(let ((ctor (js-eval "Date")))
+  (js-new ctor 0))
+```
+
+For a first-class procedure or a variable whose name ends in `%`, use
+`native-js-new`, which retains upstream semantics.
 
 ### Dynamic property names and first-class procedures
 
@@ -67,7 +98,7 @@ semantics, use the native aliases:
 ```
 
 The original procedures are retained unchanged under those aliases.
-Other BiwaScheme operations, including `js-new`, `js-call`, `js-eval`,
+Other BiwaScheme operations, including `js-call`, `js-eval`,
 and `..`, are not modified.
 
 ## Use from GitHub
@@ -76,7 +107,7 @@ and `..`, are not modified.
 2. Extract this package and open the resulting directory.
 3. Add and push its files, including the committed `dist/biwascheme.js`.
    The `node_modules` directory is not needed in the repository.
-4. Tag the release `v0.8.3-interop.1` and push the tag.
+4. Tag the release `v0.8.3-interop.2` and push the tag.
 
 For a new repository:
 
@@ -87,15 +118,15 @@ git commit -m "Add BiwaScheme 0.8.3 interop distribution"
 git branch -M main
 git remote add origin https://github.com/YOUR_USERNAME/biwascheme-interop.git
 git push -u origin main
-git tag v0.8.3-interop.1
-git push origin v0.8.3-interop.1
+git tag v0.8.3-interop.2
+git push origin v0.8.3-interop.2
 ```
 
 Then use a versioned CDN URL in any project, substituting your username and
 actual repository name:
 
 ```html
-<script src="https://cdn.jsdelivr.net/gh/YOUR_USERNAME/biwascheme-interop@v0.8.3-interop.1/dist/biwascheme.js"></script>
+<script src="https://cdn.jsdelivr.net/gh/YOUR_USERNAME/biwascheme-interop@v0.8.3-interop.2/dist/biwascheme.js"></script>
 ```
 
 The CDN example assumes a public GitHub repository. Using a release tag keeps
@@ -126,8 +157,9 @@ rebuild the bundle rather than editing `dist/biwascheme.js` by hand.
 
 Default tests load the original and modified full browser bundles in jsdom,
 including both automatic script modes, DOM interop, native aliases, dynamic
-properties, invalid macros, receiver evaluation, and the original reproduced
-failure.
+properties and constructors, invalid macros, single argument evaluation, and
+the original reproduced failure. Chromium also tests the real EventSource
+constructor and closes it immediately.
 
 The same suite can be run using Playwright Chromium:
 
@@ -150,7 +182,7 @@ Open http://127.0.0.1:8000/examples/ in your browser. It should display
 
 ## Version and attribution
 
-Distribution version: **0.8.3-interop.1**. The original `BiwaScheme.VERSION`
+Distribution version: **0.8.3-interop.2**. The original `BiwaScheme.VERSION`
 continues to identify the upstream version; `BiwaScheme.InteropVersion` gives
 the distribution version.
 
