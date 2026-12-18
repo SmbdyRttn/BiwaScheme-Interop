@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>BiwaScheme native class example</title>
+  <script src="../dist/biwascheme.js"></script>
+</head>
+<body>
+  <p id="result"></p>
+  <script type="text/biwascheme">
+    (js-class car%
+      (js-define (constructor name year)
+        (js-set! this name name)
+        (js-set! this year year))
+
+      (js-define (get-age current-year)
+        (- current-year (js-ref this year))))
+
+    (define my-car (js-new car% "Ford" 2020))
+    (define document (js-eval "document"))
+    (define result (js-invoke document get-element-by-id "result"))
+
+    (js-invoke* result
+      (set-attribute "data-name" (js-ref my-car name))
+      (set-attribute "data-age" (number->string (js-invoke my-car get-age 2026))))
+    (js-set! result text-content
+             (string-append (js-ref my-car name) ": "
+                            (number->string (js-invoke my-car get-age 2026))
+                            " years old"))
+  </script>
+</body>
+</html>
