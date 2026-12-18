@@ -246,7 +246,9 @@ python -m http.server 8000
 ```
 
 Open http://127.0.0.1:8000/examples/ in your browser. It should display
-`Scheme: Hello, world!`. Open http://127.0.0.1:8000/examples/classes.html
+`Scheme: Hello, world!`. Open http://127.0.0.1:8000/examples/popup.html 
+alongside an image.png to try the stream image popup widget.
+Open http://127.0.0.1:8000/examples/classes.html
 to try the native JavaScript class example (`Ford: 6 years old`).
 
 ## Version and attribution
