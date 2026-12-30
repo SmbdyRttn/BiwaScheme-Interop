@@ -84,6 +84,213 @@
     throw new BiwaScheme.Error(name + ": " + message);
   }
 
+  // Object literals use the same bare-identifier convention as js-ref.
+  // Preserve the upstream procedure and its exact string-key semantics.
+  BiwaScheme.CoreEnv["native-js-obj"] = BiwaScheme.CoreEnv["js-obj"];
+  BiwaScheme.TopEnv["js-obj"] = new BiwaScheme.Syntax("js-obj", function (form) {
+    if (!BiwaScheme.isList(form)) syntaxError("js-obj", "expected a proper list");
+    const args = form.to_array();
+    if ((args.length - 1) % 2 !== 0) {
+      syntaxError("js-obj", "number of arguments must be even");
+    }
+    args[0] = sym("native-js-obj");
+    for (let i = 1; i < args.length; i += 2) {
+      if (BiwaScheme.isSymbol(args[i])) args[i] = propertyName(args[i]);
+    }
+    return list(args);
+  });
+
+  // Object/alist conversion is shallow; keep exact string keys on round-trip.
+  // The upstream converter coerces Scheme symbols to apostrophe-prefixed
+  // strings and assigns __proto__ through the inherited setter.
+  BiwaScheme.CoreEnv["native-alist->js-obj"] = BiwaScheme.CoreEnv["alist->js-obj"];
+  BiwaScheme.define_libfunc("alist->js-obj", 1, 1, function (args) {
+    const alist = args[0];
+    if (!BiwaScheme.isList(alist)) {
+      syntaxError("alist->js-obj", "expected a proper association list");
+    }
+    const obj = {};
+    for (let remaining = alist; remaining !== BiwaScheme.nil; remaining = remaining.cdr) {
+      const entry = remaining.car;
+      if (!BiwaScheme.isPair(entry)) {
+        syntaxError("alist->js-obj", "expected key-value pair");
+      }
+      const key = BiwaScheme.isSymbol(entry.car) ? propertyName(entry.car) : entry.car;
+
+      // Define an ordinary own property, even for names such as __proto__.
+      // Non-Scheme-symbol keys retain JavaScript's original key coercion.
+      Object.defineProperty(obj, key, {
+        value: entry.cdr,
+        enumerable: true,
+        writable: true,
+        configurable: true
+      });
+    }
+    return obj;
+  });
+
+  // JavaScript representation-level predicates. Scheme's special sentinels
+  // are not JavaScript objects exposed by the host.
+  function isJSObject(value) {
+    return value !== null && value !== BiwaScheme.nil &&
+      value !== BiwaScheme.undef && value !== BiwaScheme.eof &&
+      (typeof value === "object" || typeof value === "function");
+  }
+
+  function isPlainJSObject(value) {
+    if (!isJSObject(value) || typeof value !== "object" || Array.isArray(value)) {
+      return false;
+    }
+    const proto = Object.getPrototypeOf(value);
+    if (proto === null || proto === Object.prototype) return true;
+
+    // Object.prototype is different in each realm (for example, in an iframe).
+    // Check the prototype itself without invoking a constructor getter.
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "constructor");
+    return Object.getPrototypeOf(proto) === null && descriptor !== undefined &&
+      typeof descriptor.value === "function" &&
+      Function.prototype.toString.call(descriptor.value) ===
+        Function.prototype.toString.call(Object);
+  }
+
+  BiwaScheme.define_libfunc("js-object?", 1, 1, args => isJSObject(args[0]));
+  BiwaScheme.define_libfunc("js-plain-object?", 1, 1, args => isPlainJSObject(args[0]));
+  BiwaScheme.define_libfunc("js-array?", 1, 1, args => Array.isArray(args[0]));
+
+  // Native property operations use JavaScript's reflection semantics. Reuse
+  // the existing key transformer so unquoted identifiers are literal keys.
+  BiwaScheme.define_libfunc("js-has?", 2, 2, args => Reflect.has(args[0], args[1]));
+  BiwaScheme.define_libfunc("js-has-own?", 2, 2, args => Object.hasOwn(args[0], args[1]));
+  BiwaScheme.define_libfunc("js-delete!", 2, 2, args => Reflect.deleteProperty(args[0], args[1]));
+  install("js-has?", 2, 2);
+  install("js-has-own?", 2, 2);
+  install("js-delete!", 2, 2);
+
+  // Preserve native arrays, property order and raw value identity.
+  BiwaScheme.define_libfunc("js-keys", 1, 1, args => Object.keys(args[0]));
+  BiwaScheme.define_libfunc("js-values", 1, 1, args => Object.values(args[0]));
+  BiwaScheme.define_libfunc("js-entries", 1, 1, args => Object.entries(args[0]));
+
+  // Inspect actual JavaScript values without converting Scheme representations.
+  BiwaScheme.define_libfunc("js-typeof", 1, 1, args => typeof args[0]);
+  BiwaScheme.define_libfunc("js-instanceof?", 2, 2, args => args[0] instanceof args[1]);
+
+  // Resolve percent-suffixed names to actual constructor objects, not the
+  // string names accepted by upstream js-new. Never eval a constructor name.
+  BiwaScheme.define_libfunc("%js-instanceof-class", 1, 1, function (args) {
+    const name = args[0];
+    if (registeredClasses.has(name)) return registeredClasses.get(name);
+    if (!(name in globalThis)) {
+      syntaxError("js-instanceof?", "unknown JavaScript constructor: " + name);
+    }
+    return globalThis[name];
+  });
+  function instanceOfConstructorReference(symbol) {
+    const name = constructorName(symbol, "js-instanceof?");
+    return typeof name === "string"
+      ? list([sym("%js-instanceof-class"), name])
+      : symbol;
+  }
+  install("js-instanceof?", 2, 2, 2, instanceOfConstructorReference);
+
+  // JavaScript promises are separate from Scheme's delayed promises.
+  // Thenable detection works across realms and does not register a reaction.
+  BiwaScheme.define_libfunc("js-promise?", 1, 1, args =>
+    isJSObject(args[0]) && typeof args[0].then === "function");
+
+  // Each Scheme promise reaction owns its interpreter and native promise.
+  // A suspended reaction must resolve with its eventual result, not its Pause.
+  const promiseInterpreters = new WeakSet();
+
+  function promiseCallback(name, proc, intp, optional = false) {
+    if (optional && proc === false) return undefined;
+    if (!BiwaScheme.isProcedure(proc)) {
+      syntaxError(name, "expected a Scheme procedure");
+    }
+    return (...values) => new Promise((resolve, reject) => {
+      const interpreter = new BiwaScheme.Interpreter(intp, reject);
+      promiseInterpreters.add(interpreter);
+      interpreter.after_evaluate = value => resolve(value === BiwaScheme.undef ? undefined : value);
+
+      // Upstream Pause.resume calls Interpreter.resume directly, outside
+      // evaluate's exception handler. Catch errors on this reaction only,
+      // including those following an existing operation such as sleep.
+      const resume = interpreter.resume;
+      interpreter.resume = function (...state) {
+        try {
+          return resume.apply(this, state);
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      const result = interpreter.invoke_closure(proc, values);
+      if (!(result instanceof BiwaScheme.Pause)) {
+        interpreter.after_evaluate(result);
+      }
+    });
+  }
+
+  function reportAwaitFailure(interpreter, reason) {
+    // Within a promise callback, preserve the original rejection reason,
+    // including primitive values. Top-level BiwaScheme error handlers expect
+    // an object with a message, so provide one if necessary.
+    if (promiseInterpreters.has(interpreter)) {
+      interpreter.on_error(reason);
+      return;
+    }
+    let error = reason;
+    try {
+      if (reason == null || typeof reason.message !== "string") {
+        error = new BiwaScheme.Error("js-await: promise rejected: " + String(reason));
+      }
+    } catch (_) {
+      error = new BiwaScheme.Error("js-await: promise rejected");
+    }
+    if (error !== reason) error.cause = reason;
+    interpreter.on_error(error);
+  }
+
+  BiwaScheme.define_libfunc("js-await", 1, 1, (args, intp) => {
+    const promise = Promise.resolve(args[0]);
+    return new BiwaScheme.Pause(pause => {
+      const resume = pause.resume.bind(pause);
+      // Both settlement paths go through pause.resume. Existing synchronous
+      // class bodies replace it with a no-op when rejecting suspension.
+      pause.resume = (fulfilled, value) => {
+        if (!fulfilled) {
+          reportAwaitFailure(intp, value);
+          return;
+        }
+        try {
+          resume(value);
+        } catch (error) {
+          reportAwaitFailure(intp, error);
+        }
+      };
+      Promise.prototype.then.call(promise,
+        value => { pause.resume(true, value); },
+        reason => { pause.resume(false, reason); }
+      ).catch(error => {
+        // If a host error handler itself throws, report that exception as a
+        // host task error instead of leaking an unobserved rejected promise.
+        setTimeout(() => { throw error; }, 0);
+      });
+    });
+  });
+
+  BiwaScheme.define_libfunc("js-then", 2, 3, (args, intp) => {
+    const fulfilled = promiseCallback("js-then", args[1], intp, true);
+    const rejected = args.length === 3
+      ? promiseCallback("js-then", args[2], intp, true)
+      : undefined;
+    return Promise.resolve(args[0]).then(fulfilled, rejected);
+  });
+  BiwaScheme.define_libfunc("js-catch", 2, 2, (args, intp) =>
+    Promise.resolve(args[0]).catch(promiseCallback("js-catch", args[1], intp)));
+  BiwaScheme.define_libfunc("js-finally", 2, 2, (args, intp) =>
+    Promise.resolve(args[0]).finally(promiseCallback("js-finally", args[1], intp)));
+
   BiwaScheme.TopEnv["js-invoke*"] = new BiwaScheme.Syntax("js-invoke*", function (form) {
     if (!BiwaScheme.isList(form)) syntaxError("js-invoke*", "expected a proper list");
     const args = form.to_array().slice(1);
@@ -191,5 +398,5 @@
       list([sym("%js-create-class"), name, constructor, ...methods])]);
   });
 
-  BiwaScheme.InteropVersion = "0.8.3-interop.3";
+  BiwaScheme.InteropVersion = "0.8.3-interop.4";
 })(BiwaScheme$1);

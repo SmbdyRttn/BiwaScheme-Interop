@@ -13,12 +13,12 @@
 (define-macro (until condition . body)
   (let* ([loop (gensym)])
     `(let ,loop () 
-      (unless condition 
+      (unless ,condition 
         ,@body  
         (,loop)))))
 
 
-(define-macro (repeat body)
+(define-macro (repeat . body)
   (let* ([loop (gensym)])
     `(let ,loop ()
       ,@body
@@ -43,10 +43,10 @@
   (let* ([binding   (car spec)]
          [variable  (car binding)]
          [value     (cadr binding)]
-         [limit     (cadr spec)]
+         [condition (cadr spec)]
          [increment (caddr spec)]
          [loop      (gensym)])
     `(let ,loop ([,variable ,value])
-        (when ,limit 
+        (when ,condition 
           ,@body
           (,loop ,increment)))))
