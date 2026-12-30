@@ -2,7 +2,9 @@
 
 A custom browser distribution of **BiwaScheme 0.8.3** with Scheme-style
 JavaScript property and method names. It requires no separate Scheme extension
-file and no changes to the rest of the interpreter.
+file and no changes to the rest of the interpreter. 
+
+A small [Standard Library](https://github.com/SmbdyRttn/BiwaScheme-Interop/tree/main/scheme) is provided for convenience.
 
 ## Usage
 
