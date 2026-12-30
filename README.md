@@ -503,36 +503,13 @@ Other BiwaScheme operations, including `js-call`, `js-eval`,
 and `..`, are not modified.
 
 ## Use from GitHub
-
-1. Create an empty GitHub repository (for example, `biwascheme-interop`).
-2. Extract this package and open the resulting directory.
-3. Add and push its files, including the committed `dist/biwascheme.js`.
-   The `node_modules` directory is not needed in the repository.
-4. Tag the release `v0.8.3-interop.4` and push the tag.
-
-For a new repository:
-
-```sh
-git init
-git add .
-git commit -m "Add BiwaScheme 0.8.3 interop distribution"
-git branch -M main
-git remote add origin https://github.com/YOUR_USERNAME/biwascheme-interop.git
-git push -u origin main
-git tag v0.8.3-interop.4
-git push origin v0.8.3-interop.4
-```
-
-Then use a versioned CDN URL in any project, substituting your username and
-actual repository name:
+You don't need to install Node.js or NPM either, Just use this versioned CDN URL in any project:
 
 ```html
 <script src="https://cdn.jsdelivr.net/gh/SmbdyRttn/biwascheme-interop@v0.8.3-interop.4/dist/biwascheme.js"></script>
 ```
 
-The CDN example assumes a public GitHub repository. Using a release tag keeps
-projects pinned to a specific version. For a private repository, serve the
-built file from your own authorized web server instead.
+You can even just serve thebuilt file from your own authorized web server instead.
 
 ## Development
 
